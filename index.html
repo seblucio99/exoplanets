@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How We Find Exoplanets</title>
+<link rel="icon" href="data:,">
+
+<script src="https://d3js.org/d3.v3.min.js"></script>
+
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    color: #222;
+    margin: 0;
+    background: #fff;
+  }
+  .nav { background: #1d2b44; padding: 10px 16px; font-size: 14px; line-height: 20px; }
+  .nav a { color: #cfe0ff; text-decoration: none; margin-right: 18px; }
+  .nav a.current { color: #fff; font-weight: bold; border-bottom: 2px solid #fff; }
+  .page { max-width: 1100px; margin: 0 auto; padding: 20px 16px 16px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  .sub { margin: 0 0 14px; color: #555; font-size: 14px; line-height: 1.4; }
+
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
+    padding: 10px 12px; background: #f3f5f8; border-radius: 6px; margin-bottom: 14px;
+    font-size: 14px;
+  }
+  .controls input[type=range] { width: 220px; max-width: 100%; vertical-align: middle; }
+  .controls input[type=search] { width: 230px; max-width: 100%; font-size: 13px; padding: 3px 6px; }
+  .search-label { font-size: 12px; font-weight: bold; fill: #000; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+  /* Fixed width (fits "2026 only") so the slider never shifts when the label changes */
+  #yearLabel { font-weight: bold; width: 80px; display: inline-block; }
+  button { font-size: 13px; padding: 4px 10px; cursor: pointer; }
+  /* Status fills the rest of its row and wraps inside itself, so it never jumps to a new row */
+  #status { color: #555; margin-left: auto; flex: 1 1 200px; min-width: 0; text-align: right; }
+
+  .panel { margin-bottom: 18px; }
+  .panel h2 { font-size: 15px; margin: 0 0 2px; }
+  .panel p { margin: 0 0 4px; font-size: 12px; color: #666; }
+  .row { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; }
+  @media (max-width: 800px) { .row { grid-template-columns: 1fr; } }
+
+  svg { display: block; width: 100%; height: auto; }
+
+  .axis path, .axis line { fill: none; stroke: #000; shape-rendering: crispEdges; }
+  .axis text { font-size: 11px; }
+  .axis-label { font-size: 12px; fill: #333; }
+  .bar { cursor: pointer; }
+  .annot { font-size: 11px; fill: #333; }
+  .grid line { stroke: #e5e5e5; shape-rendering: crispEdges; }
+
+  #tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: rgba(20,20,20,0.92); color: #fff; padding: 8px 10px;
+    border-radius: 4px; font-size: 12px; line-height: 1.5; z-index: 10; max-width: 250px;
+  }
+  #tooltip b { font-size: 13px; }
+  .note { font-size: 12px; color: #666; margin-top: 6px; }
+</style>
+</head>
+
+<body>
+<div class="nav">
+  <a href="index.html" class="current">Visualization</a>
+  <a href="documentation.html">Documentation</a>
+</div>
+
+<div class="page">
+
+  <h1>How We Find Exoplanets</h1>
+  <p class="sub">
+    Every confirmed planet outside our solar system, from the NASA Exoplanet Archive.
+    The detection method decides which planets we can see, so compare the three views:
+    when each method took off, what each one finds, and how many planets each has found.
+  </p>
+
+  <div class="controls">
+    <span>
+      <label for="yearSlider"><span id="yearMode">Discoveries through year:</span>
+        <span id="yearLabel">2026</span></label>
+      <input type="range" id="yearSlider" min="1992" max="2026" step="1" value="2026">
+    </span>
+    <span>Planet size as:
+      <label><input type="radio" name="yvar" value="radius" checked> Radius</label>
+      <label><input type="radio" name="yvar" value="mass"> Mass</label>
+    </span>
+    <label><input type="checkbox" id="showCalc" checked> Show calculated values (hollow)</label>
+    <span class="searchbox">
+      <label for="search">Find planet:</label>
+      <input type="search" id="search" list="planetList" autocomplete="off"
+             placeholder="e.g. Kepler-62 f, HD, TRAPPIST">
+      <datalist id="planetList"></datalist>
+    </span>
+    <button id="resetBtn" type="button">Reset</button>
+    <span id="status"></span>
+  </div>
+
+  <div class="panel">
+    <h2>1. Planets discovered per year, by detection method</h2>
+    <p>Click a year to show only that year in every chart; click it again (or move the slider) to go back. 2026 is partial (data as of Oct 27, 2026).</p>
+    <div id="years"></div>
+  </div>
+
+  <div class="row">
+    <div class="panel">
+      <h2>2. What each method finds: orbital period vs. planet size</h2>
+      <p>Both axes are logarithmic. Filled circles are measured; hollow circles are calculated from the other quantity (radius from mass, or mass from radius). Hover a planet for details.</p>
+      <div id="scatter"></div>
+    </div>
+    <div class="panel">
+      <h2>3. Planets found per method</h2>
+      <p>Hover a bar to highlight a method; click to lock the filter.</p>
+      <div id="methods"></div>
+    </div>
+  </div>
+
+  <p class="note">
+    Source: NASA Exoplanet Archive, Planetary Systems Composite Parameters table (PSCompPars), accessed Oct 27, 2026.
+    Chart 2 cannot show planets that are missing an orbital period or the selected size value, but they are still counted in
+    charts 1 and 3. This includes 413 planets in the radius view and 393 in the mass view. A total of 360 have no period at all,
+    mostly microlensing (280) and imaging (72) planets, because these methods measure how far a planet is from its star,
+    not how long it takes to complete an orbit.
+  </p>
+</div>
+
+<div id="tooltip"></div>
+
+<script>
+// ============================================================
+// Setup: colors, methods, state
+// ============================================================
+var METHODS = ["Transit", "Radial Velocity", "Microlensing", "Imaging", "Other"];
+var COLORS  = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#8c8c8c"];
+var color = d3.scale.ordinal().domain(METHODS).range(COLORS);
+
+var state = { maxYear: 2026, onlyYear: null, selected: null, hover: null, yVar: "radius", showCalc: true, search: "" };
+
+// Search: a planet matches if its name contains the typed text (2+ characters, any case)
+function searching() { return state.search.length >= 2; }
+function isMatch(d) { return searching() && d.name.toLowerCase().indexOf(state.search) > -1; }
+
+// A planet is "in range" if it matches the clicked year, or else falls at or before the slider year
+function inYear(y) { return state.onlyYear !== null ? y === state.onlyYear : y <= state.maxYear; }
+
+// Clicking a year selects it; clicking the same year again clears it
+function toggleYear(y) { state.onlyYear = (state.onlyYear === y) ? null : y; }
+
+function methodGroup(m) {
+  return METHODS.indexOf(m) > -1 && m !== "Other" ? m : "Other";
+}
+function num(v) { return (v === "" || v === null || v === undefined) ? NaN : +v; }
+function massKind(p) {
+  if (p === "Mass") return "measured";
+  if (p === "M-R relationship") return "calculated from radius";
+  if (p === "") return "unknown";
+  return "minimum mass";
+}
+
+// ============================================================
+// Load data
+// ============================================================
+d3.csv("data/planets.csv", function (error, raw) {
+  if (error) { d3.select("#status").text("Could not load data/planets.csv"); throw error; }
+
+  var data = raw.map(function (d) {
+    return {
+      name: d.pl_name,
+      host: d.hostname,
+      method: methodGroup(d.discoverymethod),
+      rawMethod: d.discoverymethod,
+      year: +d.disc_year,
+      period: num(d.pl_orbper),
+      radius: num(d.pl_rade),
+      mass: num(d.pl_bmasse),
+      massKind: massKind(d.pl_bmassprov),
+      calcR: d.rade_calc === "1",                  // radius calculated from mass
+      calcM: d.pl_bmassprov === "M-R relationship", // mass calculated from radius
+      dist: num(d.sy_dist)
+    };
+  });
+
+  var years = d3.range(d3.min(data, function (d) { return d.year; }),
+                       d3.max(data, function (d) { return d.year; }) + 1);
+
+  // Scatter points: need a period. Draw big groups first so small groups sit on top.
+  var order = {}; METHODS.forEach(function (m, i) { order[m] = i; });
+  var plotData = data.filter(function (d) { return !isNaN(d.period) && d.period > 0; })
+                     .sort(function (a, b) { return order[a.method] - order[b.method]; });
+
+  function yVal(d)  { return state.yVar === "radius" ? d.radius : d.mass; }
+  function isCalc(d) { return state.yVar === "radius" ? d.calcR : d.calcM; }
+  function hasY(d)  { var v = yVal(d); return !isNaN(v) && v > 0; }
+
+  // ----------------------------------------------------------
+  // Chart 1: stacked bars per year
+  // ----------------------------------------------------------
+  var W1 = 1000, H1 = 270, m1 = { top: 30, right: 130, bottom: 30, left: 62 };
+  var w1 = W1 - m1.left - m1.right, h1 = H1 - m1.top - m1.bottom;
+
+  var svg1 = d3.select("#years").append("svg")
+      .attr("viewBox", "0 0 " + W1 + " " + H1)
+      .attr("preserveAspectRatio", "xMidYMid meet")
+    .append("g").attr("transform", "translate(" + m1.left + "," + m1.top + ")");
+
+  var counts = {};
+  years.forEach(function (y) { counts[y] = {}; METHODS.forEach(function (m) { counts[y][m] = 0; }); });
+  data.forEach(function (d) { counts[d.year][d.method]++; });
+
+  var stack = d3.layout.stack().values(function (s) { return s.values; });
+  var layers = stack(METHODS.map(function (m) {
+    return { name: m, values: years.map(function (y) { return { x: y, y: counts[y][m], method: m }; }) };
+  }));
+
+  var x1 = d3.scale.ordinal().domain(years).rangeRoundBands([0, w1], 0.15);
+  var y1 = d3.scale.linear()
+      .domain([0, d3.max(years, function (y) { return d3.sum(METHODS, function (m) { return counts[y][m]; }); })])
+      .range([h1, 0]);
+
+  svg1.append("g").attr("class", "grid")
+      .call(d3.svg.axis().scale(y1).orient("left").ticks(5).tickSize(-w1, 0, 0).tickFormat(""));
+
+  // Full-height clickable column behind each year, so even years with tiny bars are easy to click
+  var yearCols = svg1.selectAll(".yearcol").data(years).enter().append("rect")
+      .attr("class", "yearcol")
+      .attr("x", function (y) { return x1(y) - x1.rangeBand() * 0.075; })
+      .attr("width", x1.rangeBand() * 1.15)
+      .attr("y", 0)
+      .attr("height", h1)
+      .style("fill", "#1d2b44")
+      .style("cursor", "pointer")
+      .on("mouseover", function (y) { showTip("<b>" + y + "</b><br>" +
+          d3.sum(METHODS, function (m) { return counts[y][m]; }) + " planets<br><i>Click to show only " + y + "</i>"); })
+      .on("mousemove", moveTip)
+      .on("mouseout", hideTip)
+      .on("click", function (y) { toggleYear(y); hideTip(); update(); });
+
+  var layerG = svg1.selectAll(".layer").data(layers).enter().append("g").attr("class", "layer")
+      .style("fill", function (s) { return color(s.name); });
+
+  var yearBars = layerG.selectAll("rect").data(function (s) { return s.values; }).enter().append("rect")
+      .attr("x", function (d) { return x1(d.x); })
+      .attr("width", x1.rangeBand())
+      .attr("y", function (d) { return y1(d.y0 + d.y); })
+      .attr("height", function (d) { return y1(d.y0) - y1(d.y0 + d.y); })
+      .style("cursor", "pointer")
+      .on("mouseover", function (d) { showTip(
+          "<b>" + d.x + ": " + d3.format(",")(d3.sum(METHODS, function (m) { return counts[d.x][m]; })) + " planets total</b><br>" +
+          d.method + ": " + d3.format(",")(d.y) + "<br><i>Click to show only " + d.x + "</i>"); })
+      .on("mousemove", moveTip)
+      .on("mouseout", hideTip)
+      .on("click", function (d) { toggleYear(d.x); hideTip(); update(); });
+
+  var xAxis1 = d3.svg.axis().scale(x1).orient("bottom")
+      .tickValues(years.filter(function (y) { return y % 5 === 0; }));
+  svg1.append("g").attr("class", "axis").attr("transform", "translate(0," + h1 + ")").call(xAxis1);
+  svg1.append("g").attr("class", "axis").call(d3.svg.axis().scale(y1).orient("left").ticks(5));
+  svg1.append("text").attr("class", "axis-label")
+      .attr("transform", "rotate(-90)").attr("x", -h1 / 2).attr("y", -50)
+      .style("text-anchor", "middle").text("Planets discovered");
+
+  // Legend (right of chart 1)
+  var legend = svg1.append("g").attr("transform", "translate(" + (w1 + 14) + ",6)");
+  METHODS.forEach(function (m, i) {
+    var g = legend.append("g").attr("transform", "translate(0," + (i * 20) + ")");
+    g.append("rect").attr("width", 12).attr("height", 12).style("fill", color(m));
+    g.append("text").attr("x", 18).attr("y", 10).style("font-size", "12px").text(m);
+  });
+
+  // Year marker line
+  var marker = svg1.append("line").attr("y1", 0).attr("y2", h1)
+      .style("stroke", "#222").style("stroke-width", 1.5).style("stroke-dasharray", "4,3");
+
+  // Searched-planet marker: thick black outline around that year's bar, drawn ON TOP of the bars,
+  // with the planet's name above it. Black on light colors is a lightness contrast, so it reads
+  // the same for color-blind viewers.
+  var yearFlag = svg1.append("g").style("pointer-events", "none").style("display", "none");
+  var flagBox = yearFlag.append("rect")
+      .style("fill", "none").style("stroke", "#000").style("stroke-width", 2.5);
+  var flagText = yearFlag.append("text").attr("class", "search-label");
+
+  // ----------------------------------------------------------
+  // Chart 2: scatterplot (log period vs log radius OR mass)
+  // ----------------------------------------------------------
+  var W2 = 640, H2 = 460, m2 = { top: 10, right: 14, bottom: 46, left: 52 };
+  var w2 = W2 - m2.left - m2.right, h2 = H2 - m2.top - m2.bottom;
+
+  var svg2 = d3.select("#scatter").append("svg")
+      .attr("viewBox", "0 0 " + W2 + " " + H2)
+      .attr("preserveAspectRatio", "xMidYMid meet")
+    .append("g").attr("transform", "translate(" + m2.left + "," + m2.top + ")");
+
+  var x2 = d3.scale.log().domain([0.05, 1e9]).range([0, w2]);
+  var y2 = d3.scale.log().range([h2, 0]);
+
+  var Y_CONFIG = {
+    radius: { domain: [0.3, 100],    ticks: [0.5, 1, 2, 5, 10, 20, 50, 100],
+              label: "Planet radius (Earth radii, log scale)", earth: 1,  jupiter: 11.2 },
+    mass:   { domain: [0.01, 20000], ticks: [0.01, 0.1, 1, 10, 100, 1000, 10000],
+              label: "Planet mass (Earth masses, log scale)",  earth: 1,  jupiter: 317.8 }
+  };
+
+  var xTicks = [0.1, 1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9];
+  var bigLabels = { 1000: "1k", 10000: "10k", 100000: "100k", 1000000: "1M",
+                    10000000: "10M", 100000000: "100M", 1000000000: "1B" };
+  function fmt(d) { return bigLabels[d] || d; }
+
+  var yGridG = svg2.append("g").attr("class", "grid");
+  svg2.append("g").attr("class", "grid").attr("transform", "translate(0," + h2 + ")")
+      .call(d3.svg.axis().scale(x2).orient("bottom").tickValues(xTicks).tickSize(-h2, 0, 0).tickFormat(""));
+
+  svg2.append("g").attr("class", "axis").attr("transform", "translate(0," + h2 + ")")
+      .call(d3.svg.axis().scale(x2).orient("bottom").tickValues(xTicks).tickFormat(fmt));
+  var yAxisG = svg2.append("g").attr("class", "axis");
+
+  svg2.append("text").attr("class", "axis-label")
+      .attr("x", w2 / 2).attr("y", h2 + 38).style("text-anchor", "middle")
+      .text("Orbital period (days, log scale)");
+  var yLabel = svg2.append("text").attr("class", "axis-label")
+      .attr("transform", "rotate(-90)").attr("x", -h2 / 2).attr("y", -38).style("text-anchor", "middle");
+
+  var dots = svg2.selectAll(".dot").data(plotData).enter().append("circle")
+      .attr("class", "dot")
+      .attr("cx", function (d) { return x2(d.period); })
+      .attr("r", 3)
+      .on("mouseover", function (d) {
+        d3.select(this).style("stroke", "#000").style("stroke-width", 1.8);
+        var massTxt = isNaN(d.mass) ? "unknown" :
+            d3.format(",.1f")(d.mass) + " Earth masses (" + d.massKind + ")";
+        var radTxt = isNaN(d.radius) ? "unknown" :
+            d3.format(",.2f")(d.radius) + " Earth radii (" + (d.calcR ? "calculated from mass" : "measured") + ")";
+        showTip("<b>" + d.name + "</b><br>" +
+            "Method: " + d.rawMethod + "<br>" +
+            "Discovered: " + d.year + "<br>" +
+            "Period: " + d3.format(",.2f")(d.period) + " days<br>" +
+            "Radius: " + radTxt + "<br>" +
+            "Mass: " + massTxt + "<br>" +
+            "Distance: " + (isNaN(d.dist) ? "unknown" : d3.format(",.0f")(d.dist * 3.26156) + " light-years"));
+      })
+      .on("mousemove", moveTip)
+      .on("mouseout", function (d) {
+        d3.select(this).style("stroke", dotStroke(d)).style("stroke-width", dotStrokeW(d));
+        hideTip();
+      });
+
+  // Reference marks: Earth and Jupiter (position follows the chosen y variable)
+  function makeRef(label, dx, dy) {
+    var g = svg2.append("g").style("pointer-events", "none");
+    var c = g.append("circle").attr("r", 7)
+      .style("fill", "none").style("stroke", "#000").style("stroke-width", 1.5);
+    var t = g.append("text").attr("class", "annot").attr("x", dx).attr("y", dy)
+      .style("text-anchor", "start").text(label);
+    return { g: g, c: c, t: t, dx: dx, dy: dy };
+  }
+  var earthRef = makeRef("Earth", 10, 14), jupRef = makeRef("Jupiter", 10, -8);
+
+  // Outline: black for search matches, method color for hollow (calculated) circles
+  // Hollow (calculated) circles keep their method color in the outline, even when searched,
+  // because the outline is their only color. Filled search matches get a black outline.
+  function dotStroke(d) { return isCalc(d) ? color(d.method) : (isMatch(d) ? "#000" : "none"); }
+  function dotStrokeW(d) { return isMatch(d) ? (isCalc(d) ? 2.5 : 1.5) : 1.2; }
+
+  // Ring + name label, shown when the search narrows to one planet
+  var searchMark = svg2.append("g").style("pointer-events", "none").style("display", "none");
+  var searchRing = searchMark.append("circle").attr("r", 10)
+      .style("fill", "none").style("stroke", "#000").style("stroke-width", 2);
+  var searchText = searchMark.append("text").attr("class", "search-label");
+  var EARTH_PERIOD = 365.25, JUP_PERIOD = 4332.6;
+
+  // Mini legend inside chart 2
+  // Bottom right: very long orbits with small sizes, where no planets fall in either view
+  var key = svg2.append("g").attr("transform", "translate(" + (w2 - 218) + "," + (h2 - 50) + ")");
+  key.append("rect").attr("width", 214).attr("height", 40).style("fill", "#fff").style("opacity", 0.85);
+  key.append("circle").attr("cx", 12).attr("cy", 12).attr("r", 4).style("fill", "#555");
+  key.append("text").attr("class", "annot").attr("x", 22).attr("y", 15).text("measured");
+  key.append("circle").attr("cx", 12).attr("cy", 29).attr("r", 4)
+     .style("fill", "none").style("stroke", "#555").style("stroke-width", 1.2);
+  key.append("text").attr("class", "annot").attr("x", 22).attr("y", 32).text("calculated from the other quantity");
+
+  // Set the y scale/axis for the chosen variable
+  function setYVariable(animate) {
+    var cfg = Y_CONFIG[state.yVar];
+    y2.domain(cfg.domain);
+    yGridG.call(d3.svg.axis().scale(y2).orient("left").tickValues(cfg.ticks).tickSize(-w2, 0, 0).tickFormat(""));
+    yAxisG.call(d3.svg.axis().scale(y2).orient("left").tickValues(cfg.ticks).tickFormat(fmt));
+    yLabel.text(cfg.label);
+
+    var cyFn = function (d) { return hasY(d) ? y2(yVal(d)) : 0; };
+    if (animate) { dots.transition().duration(600).attr("cy", cyFn); }
+    else { dots.attr("cy", cyFn); }
+
+    earthRef.c.attr("cx", x2(EARTH_PERIOD)).attr("cy", y2(cfg.earth));
+    earthRef.t.attr("x", x2(EARTH_PERIOD) + earthRef.dx).attr("y", y2(cfg.earth) + earthRef.dy);
+    jupRef.c.attr("cx", x2(JUP_PERIOD)).attr("cy", y2(cfg.jupiter));
+    jupRef.t.attr("x", x2(JUP_PERIOD) + jupRef.dx).attr("y", y2(cfg.jupiter) + jupRef.dy);
+  }
+
+  // ----------------------------------------------------------
+  // Chart 3: bar chart per method (horizontal)
+  // ----------------------------------------------------------
+  var W3 = 340, H3 = 460, m3 = { top: 10, right: 88, bottom: 46, left: 100 };
+  var w3 = W3 - m3.left - m3.right, h3 = H3 - m3.top - m3.bottom;
+
+  var svg3 = d3.select("#methods").append("svg")
+      .attr("viewBox", "0 0 " + W3 + " " + H3)
+      .attr("preserveAspectRatio", "xMidYMid meet")
+    .append("g").attr("transform", "translate(" + m3.left + "," + m3.top + ")");
+
+  var totals = {}; METHODS.forEach(function (m) { totals[m] = 0; });
+  data.forEach(function (d) { totals[d.method]++; });
+
+  var y3 = d3.scale.ordinal().domain(METHODS).rangeRoundBands([0, h3], 0.25);
+  var x3 = d3.scale.linear().domain([0, d3.max(METHODS, function (m) { return totals[m]; })]).range([0, w3]);
+
+  svg3.append("g").attr("class", "axis").call(d3.svg.axis().scale(y3).orient("left"));
+  svg3.append("g").attr("class", "axis").attr("transform", "translate(0," + h3 + ")")
+      .call(d3.svg.axis().scale(x3).orient("bottom").ticks(4));
+  svg3.append("text").attr("class", "axis-label")
+      .attr("x", w3 / 2).attr("y", h3 + 38).style("text-anchor", "middle").text("Planets discovered");
+
+  var methodBars = svg3.selectAll(".bar").data(METHODS).enter().append("rect")
+      .attr("class", "bar")
+      .attr("y", function (m) { return y3(m); })
+      .attr("height", y3.rangeBand())
+      .attr("x", 0)
+      .attr("width", function (m) { return x3(totals[m]); })
+      .style("fill", function (m) { return color(m); })
+      .on("mouseover", function (m) { state.hover = m; update(); })
+      .on("mouseout", function () { state.hover = null; update(); })
+      .on("click", function (m) { state.selected = (state.selected === m) ? null : m; update(); });
+
+  var methodLabels = svg3.selectAll(".blabel").data(METHODS).enter().append("text")
+      .attr("class", "annot")
+      .attr("y", function (m) { return y3(m) + y3.rangeBand() / 2 + 4; })
+      .style("pointer-events", "none");
+
+  // ----------------------------------------------------------
+  // Tooltip helpers
+  // ----------------------------------------------------------
+  function showTip(html) { d3.select("#tooltip").html(html).style("display", "block"); moveTip(); }
+  function moveTip() {
+    var e = d3.event; if (!e) return;
+    var tip = d3.select("#tooltip");
+    var left = e.pageX + 14, tw = tip.node().offsetWidth;
+    if (left + tw > document.documentElement.clientWidth + window.pageXOffset - 8) left = e.pageX - tw - 14;
+    tip.style("left", left + "px").style("top", (e.pageY + 14) + "px");
+  }
+  function hideTip() { d3.select("#tooltip").style("display", "none"); }
+
+  // ----------------------------------------------------------
+  // Update: every view reads from `state`
+  // ----------------------------------------------------------
+  function update() {
+    var active = state.hover || state.selected;
+
+    // Chart 1: dim years after the slider, dim other methods when one is active
+    yearBars.style("opacity", function (d) {
+      var o = inYear(d.x) ? 1 : 0.18;
+      if (active && d.method !== active) o *= 0.25;
+      return o;
+    });
+    // Search results across the whole dataset (used for the status line and the single-planet label)
+    var allMatches = searching() ? data.filter(isMatch) : [];
+    var single = allMatches.length === 1 ? allMatches[0] : null;
+
+    // Gray background = the year you clicked. Black outline + name = the searched planet's year.
+    // Show the dashed marker only in "through year" mode.
+    yearCols.style("opacity", function (y) { return y === state.onlyYear ? 0.1 : 0; });
+    if (single) {
+      var total = d3.sum(METHODS, function (m) { return counts[single.year][m]; });
+      var bx = x1(single.year) - 2, bw = x1.rangeBand() + 4;
+      var top = Math.min(y1(total), h1 - 6) - 2;        // tiny bars still get a visible box
+      flagBox.attr("x", bx).attr("width", bw).attr("y", top).attr("height", h1 - top);
+      var cx = bx + bw / 2;
+      var anchor = cx < 90 ? "start" : (cx > w1 - 90 ? "end" : "middle");
+      flagText.attr("x", anchor === "start" ? bx : (anchor === "end" ? bx + bw : cx))
+              .attr("y", top - 7).style("text-anchor", anchor)
+              .text("▼ " + single.name + " (" + single.year + ")");
+      yearFlag.style("display", null);
+    } else {
+      yearFlag.style("display", "none");
+    }
+    marker.style("display", state.onlyYear !== null ? "none" : null)
+          .attr("x1", x1(state.maxYear) + x1.rangeBand() + 1).attr("x2", x1(state.maxYear) + x1.rangeBand() + 1);
+
+    // Chart 2: hide planets after the slider year, without a value, or calculated (if toggled off)
+    var visible = 0;
+    dots.style("display", function (d) {
+          var show = inYear(d.year) && hasY(d) && (state.showCalc || !isCalc(d));
+          return show ? null : "none";
+        })
+        .style("fill", function (d) { return isCalc(d) ? "none" : color(d.method); })
+        .style("stroke", dotStroke)
+        .style("stroke-width", dotStrokeW)
+        .attr("r", function (d) { return isMatch(d) ? 5 : 3; })
+        .style("opacity", function (d) {
+          if (active && d.method !== active) return 0.05;
+          if (searching()) return isMatch(d) ? 1 : 0.06;
+          return 0.75;
+        })
+        .style("pointer-events", function (d) {
+          if (active && d.method !== active) return "none";
+          if (searching() && !isMatch(d)) return "none";
+          return "all";
+        })
+        .each(function (d) {
+          if (inYear(d.year) && hasY(d) && (state.showCalc || !isCalc(d)) &&
+              (!active || d.method === active) && (!searching() || isMatch(d))) visible++;
+        });
+
+    // Explain, in a few words, why a searched planet isn't drawn and how to show it
+    function hiddenReason(p, act) {
+      var n = p.name + ": ";
+      if (isNaN(p.period) || p.period <= 0) return n + "no orbital period, can't be plotted";
+      if (!hasY(p)) return n + "no " + state.yVar + " value, can't be plotted";
+      if (!inYear(p.year)) return n + "click or move to " + p.year + " to see";
+      if (act && p.method !== act) return n + "unclick the " + act + " filter to see";
+      return n + "check “Show calculated values” to see";
+    }
+
+    // Label the planet when the search narrows to exactly one that is currently drawn
+    var singleShown = single && !isNaN(single.period) && single.period > 0 && hasY(single) &&
+        inYear(single.year) && (state.showCalc || !isCalc(single)) && (!active || single.method === active);
+    if (singleShown) {
+      var sx = x2(single.period), sy = y2(yVal(single));
+      searchRing.attr("cx", sx).attr("cy", sy);
+      searchText.attr("x", sx + (sx > w2 - 140 ? -14 : 14)).attr("y", sy - 12)
+                .style("text-anchor", sx > w2 - 140 ? "end" : "start").text(single.name);
+      searchMark.style("display", null);
+    } else {
+      searchMark.style("display", "none");
+    }
+
+    // Chart 3: counts through the slider year
+    var through = {}; METHODS.forEach(function (m) { through[m] = 0; });
+    data.forEach(function (d) { if (inYear(d.year)) through[d.method]++; });
+
+    methodBars.style("opacity", function (m) { return (state.selected && state.selected !== m) ? 0.35 : 1; })
+              .style("stroke", function (m) { return state.selected === m ? "#000" : "none"; })
+              .style("stroke-width", 2);
+    methodLabels.attr("x", function (m) { return x3(totals[m]) + 5; })
+                .text(function (m) { return through[m] + (through[m] === totals[m] ? "" : " of " + totals[m]); });
+
+    // Keep the slider thumb on the year being shown (the clicked year, or the "through" year)
+    document.getElementById("yearSlider").value = state.onlyYear !== null ? state.onlyYear : state.maxYear;
+    d3.select("#yearLabel").text(state.onlyYear !== null ? state.onlyYear + " only" : state.maxYear);
+
+    // Status line: kept short so it stays on one row.
+    // A hidden or missing search result replaces the whole line with what to do.
+    var status;
+    if (searching() && allMatches.length === 0) {
+      status = "No planet names contain “" + state.search + "”";
+    } else if (single && !singleShown) {
+      status = hiddenReason(single, active);
+    } else {
+      status = (searching() ? allMatches.length.toLocaleString() + (allMatches.length === 1 ? " match" : " matches") + " · " : "") +
+        (state.onlyYear !== null ? "Year: " + state.onlyYear + " · " : "") +
+        (state.selected ? "Filter: " + state.selected + " · " : "") +
+        visible.toLocaleString() + (visible === 1 ? " planet" : " planets") + " shown";
+    }
+    d3.select("#status").text(status);
+  }
+
+  // ----------------------------------------------------------
+  // Controls
+  // ----------------------------------------------------------
+  // Moving the slider switches back from a clicked year to "through year" mode
+  d3.select("#yearSlider").on("input", function () { state.maxYear = +this.value; state.onlyYear = null; update(); });
+  d3.selectAll("input[name=yvar]").on("change", function () {
+    state.yVar = this.value; setYVariable(true); update();
+  });
+  d3.select("#showCalc").on("change", function () { state.showCalc = this.checked; update(); });
+
+  // Search box: suggestions come from every planet name (same enter/append pattern as the week 10 dropdown)
+  d3.select("#planetList").selectAll("option")
+      .data(data.map(function (d) { return d.name; }).sort())
+      .enter().append("option")
+      .attr("value", function (n) { return n; });
+  d3.select("#search").on("input", function () { state.search = this.value.trim().toLowerCase(); update(); });
+
+  d3.select("#resetBtn").on("click", function () {
+    state.maxYear = 2026; state.onlyYear = null; state.selected = null; state.hover = null; state.yVar = "radius"; state.showCalc = true;
+    state.search = ""; document.getElementById("search").value = "";
+    document.getElementById("yearSlider").value = 2026;
+    document.getElementById("showCalc").checked = true;
+    d3.selectAll("input[name=yvar]").property("checked", function () { return this.value === "radius"; });
+    setYVariable(true); update();
+  });
+
+  setYVariable(false);
+  update();
+});
+</script>
+</body>
+</html>
