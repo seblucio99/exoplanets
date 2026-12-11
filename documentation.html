@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How We Find Exoplanets: Documentation</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #222; margin: 0; line-height: 1.55; background: #fff; }
+  .nav { background: #1d2b44; padding: 10px 16px; font-size: 14px; line-height: 20px; }
+  .nav a { color: #cfe0ff; text-decoration: none; margin-right: 18px; }
+  .nav a.current { color: #fff; font-weight: bold; border-bottom: 2px solid #fff; }
+  .page { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 21px; margin: 38px 0 8px; border-bottom: 2px solid #1d2b44; padding-bottom: 4px; }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  .byline { color: #555; margin: 0 0 18px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 10px 0; }
+  th, td { border: 1px solid #ccc; padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { background: #f0f3f8; }
+  code { background: #f0f3f8; padding: 1px 4px; border-radius: 3px; font-size: 13px; }
+  figure { margin: 14px 0; }
+  figcaption { font-size: 13px; color: #555; margin-top: 4px; }
+  img { max-width: 100%; height: auto; border: 1px solid #ccc; display: block; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 640px) { .pair { grid-template-columns: 1fr; } }
+
+  .notes { background: #f7f8fa; border-left: 4px solid #1d2b44; padding: 8px 12px 8px 30px; font-size: 14px; margin: 8px 0 18px; }
+  .video { position: relative; padding-bottom: 56.25%; height: 0; }
+  .video iframe, .video .ph { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+  ul, ol { padding-left: 22px; }
+  .cite { font-size: 14px; background: #f7f8fa; border-left: 4px solid #1d2b44; padding: 8px 12px; }
+</style>
+</head>
+
+<body>
+<div class="nav">
+  <a href="index.html">Visualization</a>
+  <a href="documentation.html" class="current">Documentation</a>
+</div>
+
+<div class="page">
+
+  <h1>How We Find Exoplanets</h1>
+  <p class="byline">N328 Visualizing Information · Final Project · Sebastian Lucio · Fall 2026</p>
+
+  <p>
+    This project is an interactive D3 visualization of all confirmed exoplanets in the NASA Exoplanet Archive
+    (6,451 planets as of October 27, 2026). It's built around one main idea: <b>the way we find a planet affects which
+    planets we are able to discover.</b> The visualization lets viewers compare when each detection method became popular,
+    what types of planets each method finds, and which values in the data are measured versus calculated.
+  </p>
+  <p><a href="index.html">Open the visualization &rarr;</a></p>
+
+  <h3>Questions that guided the design</h3>
+  <ol>
+    <li>How did the number of planets we find change over time, and which methods drove that?</li>
+    <li>What kind of planet (orbit and size) does each detection method find?</li>
+    <li>How much of what we know about these planets is measured, and how much is calculated?</li>
+  </ol>
+
+  <!-- ========================================================= -->
+  <h2>1. The data</h2>
+  <p>
+    <b>Source:</b> NASA Exoplanet Archive, Planetary Systems Composite Parameters table (PSCompPars).<br>
+    <b>Link:</b> <a href="https://exoplanetarchive.ipac.caltech.edu/cgi-bin/TblView/nph-tblView?app=ExoTbls&amp;config=PSCompPars">exoplanetarchive.ipac.caltech.edu</a><br>
+    <b>Accessed:</b> October 27, 2026 (6,451 confirmed planets).
+  </p>
+  <p>The original table has 325 columns. I kept the columns that answer my questions and added one flag column:</p>
+  <table>
+    <tr><th>Column</th><th>Meaning</th></tr>
+    <tr><td><code>pl_name</code>, <code>hostname</code></td><td>Planet name and its host star</td></tr>
+    <tr><td><code>discoverymethod</code></td><td>How the planet was detected (11 methods)</td></tr>
+    <tr><td><code>disc_year</code></td><td>Year of discovery (1992&ndash;2026)</td></tr>
+    <tr><td><code>pl_orbper</code></td><td>Orbital period in days</td></tr>
+    <tr><td><code>pl_rade</code></td><td>Planet radius in Earth radii</td></tr>
+    <tr><td><code>pl_bmasse</code>, <code>pl_bmassprov</code></td><td>Planet mass in Earth masses, and how it was obtained (measured, minimum mass, or calculated from radius)</td></tr>
+    <tr><td><code>st_teff</code></td><td>Host star temperature (K); kept in the file but not used in the visualization</td></tr>
+    <tr><td><code>sy_dist</code></td><td>Distance from Earth in parsecs (shown in the tooltip as light-years)</td></tr>
+    <tr><td><code>rade_calc</code></td><td>A flag I added: 1 if the archive's reference for the radius is &ldquo;Calculated Value&rdquo; (derived from mass), otherwise 0</td></tr>
+  </table>
+
+  <h3>Cleaning and preparation</h3>
+  <ul>
+    <li>Grouped the 11 detection methods into five categories (Transit, Radial Velocity, Microlensing, Imaging, Other). The seven smallest methods only have 72 planets combined, so they were too small to show as separate colors.</li>
+    <li>Changed all numeric columns from text to numbers in D3 and treated empty cells as missing values instead of zeros.</li>
+    <li>Kept all 6,451 rows. Planets missing a value are skipped in charts that need it but still included in the other charts.</li>
+  </ul>
+
+  <h3>An important limit of the data</h3>
+  <p>
+    Not every number in the archive comes from direct measurements. About <b>47% of the masses</b> (3,035 planets, all found by transit) and
+    <b>24% of the radii</b> (1,538 planets) are calculated using the other value and a mass&ndash;radius relationship.
+    This affected the design (section 2) and is clearly shown in the visualization.
+  </p>
+  <p>
+    Some planets are missing certain values entirely. 360 planets have no orbital period, including 280 microlensing planets
+    and 72 directly imaged planets. These methods measure a planet's distance from its star, not how long it takes to orbit
+    the star. The scatterplot can't show these planets, so it displays 6,038 planets in the radius view and 6,058 in the mass
+    view. All planets are still counted in charts 1 and 3, and searching for a missing planet explains why it's not shown.
+  </p>
+
+  <!-- ========================================================= -->
+  <h2>2. Design process</h2>
+
+  <h3>Choosing the data and the questions</h3>
+  <p>
+    I had already used a video game dataset for an earlier assignment in this class, so I wanted to try something
+    different for the final project. I chose the NASA Exoplanet Archive because it has thousands of records, a clear timeline
+    (discovery year), different categories (detection methods), and several measurements for each planet. This gives
+    viewers different things to explore instead of just something to read once.
+  </p>
+  <p>
+    My starting question was simple: what types of planets have we found, and how did we find them? While learning about
+    the detection methods, I realized these two questions are connected. Each method can only find certain types of planets
+    based on what it can detect. This means the method affects which planets we discover. That became the main idea of the project.
+  </p>
+
+  <h3>Learning from earlier projects</h3>
+  <p>
+    Before making my sketches, I looked at two final projects from a previous semester. Both used one chart with a single control
+    to switch between the attributes being shown, and both only used ten rows of data. I learned four things from them:
+  </p>
+  <ul>
+    <li>Use enough data to give viewers something to explore and discover.</li>
+    <li>Include multiple charts and connect them so a selection in one helps explain another.</li>
+    <li>Make the charts fit the screen.</li>
+    <li>Show specific findings with screenshots instead of just explaining what the controls do.</li>
+  </ul>
+
+  <h3>First sketch: mass against radius</h3>
+  <p>
+    My first idea was based on the scatterplot and bar chart example from class. The main view was a scatterplot showing planet mass
+    and radius, with colors for each detection method. A bar chart next to it showed the number of planets found by each method. Hovering over a
+    bar would highlight the planets found by that method in the scatterplot.
+  </p>
+  <figure class="slot">
+    <img src="images/sketch1.jpg" alt="First paper sketch: scatterplot of mass against radius with a bar chart of planets per method" onerror="this.parentNode.className += ' missing'">
+    <figcaption>Sketch 1. The first idea: mass against radius, with a bar chart of planets per method.</figcaption>
+  </figure>
+  <ul class="notes">
+    <li>This layout does not show time, so it can't answer my first question.</li>
+    <li>47% of the masses are calculated from the radius. Plotting mass against radius would mostly show the calculation, not the actual planets.</li>
+    <li>The values cover a huge range, so linear axes won't work.</li>
+    <li>The data has 11 detection methods. That is too many colors to tell apart, and most methods only have a few planets.</li>
+  </ul>
+  <p>
+    The second note ended this design. I found it only because I checked the pl_bmassprov column before writing any chart code.
+  </p>
+
+  <h3>Second sketch: three linked views</h3>
+  <p>
+    The second design gives each question its own chart. A stacked bar chart at the top shows how many planets were
+    discovered each year. Below it, the scatterplot now uses orbital period on the horizontal axis 
+    because it's directly measured for most planets, while mass is often calculated. A bar chart on the right counts planets by method and works as a filter. Both scatterplot axes
+    use logarithmic scales, and the 11 methods are grouped into five colors.
+  </p>
+  <figure class="slot">
+    <img src="images/sketch2.jpg" alt="Second paper sketch: stacked bars per year on top, scatterplot and method bar chart below" onerror="this.parentNode.className += ' missing'">
+    <figcaption>Sketch 2. The layout I built: when (top), what (bottom left) and how many (bottom right).</figcaption>
+  </figure>
+  <ul class="notes">
+    <li>Top: planets discovered each year, grouped by detection method. This answers &ldquo;when.&rdquo;</li>
+    <li>Bottom left: orbital period compared to planet size, with both axes using log scales. This answers &ldquo;what.&rdquo;</li>
+    <li>Bottom right: number of planets found by each method. Hovering highlights that method in all three charts; clicking keeps it selected.</li>
+    <li>A year slider updates all three charts at once, letting viewers see discoveries build over time. Clicking one year shows only its discoveries.</li>
+    <li>Earth and Jupiter are shown on the scatterplot to give a better idea of planet sizes.</li>
+    <li>A search box finds a planet by name or a group of planets by prefix (Kepler, HD).</li>
+    <li>Each chart must resize with the window instead of being cut off.</li>
+  </ul>
+
+  <h3>What changed after I started using it</h3>
+  <p>
+    The first working version showed radial velocity planets as a flat orange band between about 12 and 14 Earth radii. It
+    looked like a real finding: radial velocity finds giant planets that are all about the same size. But it looked
+    too perfect, so I went back to the full archive table to check where those radii came from. For 1,133 of the 1,204 radial velocity
+    planets, the radius is a &ldquo;Calculated Value&rdquo; based on the mass. The band was caused by the formula, not the actual planet sizes. It was
+    the same problem I had already avoided with mass, now showing up on the other axis.
+  </p>
+  <p>I made three changes because of it:</p>
+  <ol>
+    <li><b>A Radius / Mass switch</b> for the vertical axis, since each method measures one of these well and estimates the other.</li>
+    <li><b>Hollow circles for calculated values</b> and solid circles for measured ones, so viewers can tell the difference right away.</li>
+    <li><b>A checkbox to hide calculated values</b>, leaving only the values that were actually measured.</li>
+  </ol>
+  <p>
+    This became my third question and final finding. I did not plan to focus on data quality, but using the
+    visualization helped me find the problem. Hiding it would have made the chart misleading.
+  </p>
+
+  <!-- ========================================================= -->
+  <h2>3. Rationale for my design choices</h2>
+
+  <h3>Three different views of the same data, side by side</h3>
+  <p>
+    One chart can't show time, orbit, size and method all at once without becoming hard to read, so I used three views:
+    a stacked bar chart to show changes over time, a scatterplot to show the relationship between orbit and size, and a bar chart
+    to show totals. They are all on one screen, so viewers can compare them directly instead of trying to remember one chart while
+    looking at another. The order follows the questions: when at the top, then what, then how many.
+  </p>
+
+  <h3>The views are linked</h3>
+  <p>
+    All three charts use the same settings. Hovering over or clicking a method bar highlights that method in every chart, and
+    the year slider, clicking a year, the Radius / Mass switch and the checkbox all update the charts together. This is called implicit linking:
+    the charts connect through user actions instead of lines between them.
+  </p>
+
+  <h3>Position for numbers, color for the one category that matters</h3>
+  <p>
+    Position on a shared scale is the most accurate way to show data, so every value (year, count, period, radius, mass) is
+    shown by position or bar length. Color is only used for detection method because that is the
+    main focus of the project. The same five colors appear in all three charts and the legend, using a
+    color-blind-safe palette (blue, orange, green, pink, gray). I grouped the seven least common methods into &ldquo;Other&rdquo; because
+    it's hard for people to tell eleven different colors apart.
+  </p>
+
+  <h3>Stacked bars for discoveries per year</h3>
+  <p>
+    A stacked bar shows the total number of discoveries in a year and how they are divided between methods in one chart. The problem with
+    stacking is that only the bottom section starts at the same baseline, so I placed Transit, the largest group and the one
+    most important to the story, at the bottom. Hovering over any section shows its exact number.
+  </p>
+
+  <h3>Logarithmic axes on the scatterplot</h3>
+  <p>
+    Orbital periods range from less than one day to hundreds of millions of days, and masses range from 0.02 to over 12,000 Earth
+    masses. With regular scales, almost every planet would be squeezed into one corner of the chart. Log scales spread the points out, and both
+    axes are labeled &ldquo;log scale&rdquo; so readers know each gridline represents multiplication instead of addition.
+  </p>
+
+  <h3>Hollow versus filled circles</h3>
+  <p>
+    Whether a value was measured or calculated affects how much the viewer should trust it, so I showed the difference
+    using the circles themselves. Filled circles mean measured; hollow circles mean calculated. A hollow circle keeps its color around the edge, so the
+    detection method is still easy to see. A small key inside the chart explains the difference.
+  </p>
+
+  <h3>Earth and Jupiter reference rings</h3>
+  <p>
+    Most people can't easily picture &ldquo;4 Earth radii&rdquo; or &ldquo;a period of 300 days.&rdquo; Two outlined circles for Earth and Jupiter
+    give viewers familiar sizes to compare with. They are drawn in a separate layer over the data, using black so they
+    are not confused with a detection method, and they move when the vertical axis switches between radius and mass.
+  </p>
+
+  <h3>Details on demand</h3>
+  <p>
+    The scatterplot contains over 6,000 planets, so adding labels would make it too crowded. Hovering over a planet opens a tooltip with its name,
+    method, discovery year, period, radius, mass and distance. It also shows whether the radius and mass were measured or
+    calculated. This keeps the chart easy to read while still showing details when someone needs them.
+  </p>
+
+  <h3>Smaller decisions</h3>
+  <ul>
+    <li><b>Slider means &ldquo;up to this year.&rdquo;</b> The scatterplot shows all planets discovered up to the selected year, so dragging the slider shows discoveries building over time. Later bars in chart 1 become lighter instead of disappearing, so viewers can still see the full timeline.</li>
+    <li><b>Click a year to see only that year.</b> The slider answers &ldquo;what had we found by then,&rdquo; but not &ldquo;what did we find that year.&rdquo; Clicking a bar in chart 1 filters every chart to show only that year, making a spike like 2016 easier to study. Clicking the same year again or moving the slider returns to the slider view.</li>
+    <li><b>Horizontal bars for methods.</b> The method names are long, and horizontal bars make them easier to read without turning the text sideways.</li>
+    <li><b>Same scale for the method bars.</b> Each bar keeps its full length, and the label shows &ldquo;623 of 1204&rdquo; when the slider moves, so the bars don't change size.</li>
+    <li><b>Drawing order and transparency.</b> Transit planets are drawn first and the smaller groups last, using slightly see-through circles, so the 4,785 transit planets don't cover the 98 imaged ones.</li>
+    <li><b>One search box instead of separate filters.</b> Planet names use catalog prefixes (Kepler, K2, HD, HIP, TYC, TOI and many more), and adding a button for each would make the controls too crowded. One &ldquo;Find planet&rdquo; box handles both tasks: typing part of a name like &ldquo;HD&rdquo; highlights every matching planet and shows the count. Typing or choosing a full name from the autocomplete list labels that planet with a ring and marks its discovery year in chart 1 with a thick black outline and the planet's name. Everything else fades but stays visible for context. If a planet is hidden, a status message explains why (wrong year, method filter, calculated value, or no data) and how to show it.</li>
+    <li><b>Hover to preview, click to keep selected.</b> Hovering makes it quick to compare methods, while clicking keeps the filter active so viewers can use the tooltip.</li>
+    <li><b>2026 is labeled partial</b> because the data was downloaded in October.</li>
+    <li><b>Charts resize with the window.</b> Each chart uses an SVG with a <code>viewBox</code>, and the two lower charts stack on top of each other on smaller screens.</li>
+  </ul>
+
+  <h3>What I would improve</h3>
+  <p>
+    The next step would be adding a selection box: dragging it over part of the scatterplot would make the other two charts show
+    only the planets inside it. I would also give distance from Earth its own chart, since it only appears in the tooltip now,
+    and add labels directly to the 2014 and 2016 bars.
+  </p>
+
+  <!-- ========================================================= -->
+  <h2>4. What I discovered</h2>
+
+  <h3>Finding 1: Two years account for over a third of all discoveries</h3>
+  <p>
+    Planet discoveries did not increase steadily over time. 872 planets were announced in 2014 and 1,504 in 2016, making a total of 2,376
+    out of 6,451 (37%), compared with only 155 in 2015 and 152 in 2017. In 2016, 95% of the discoveries were transit planets.
+    These two spikes came from large groups of Kepler planets confirmed in Rowe et al. (2014) and Morton et al. (2016),
+    which are also the two most common sources for calculated transit planet radii in the archive table.
+  </p>
+  <p><b>How to see it:</b> drag the year slider from 2013 to 2016, then click the 2016 bar in chart 1 to see only that year's planets.</p>
+  <figure class="slot">
+    <img src="images/finding1.png" alt="Chart 1 with the year slider at 2016, showing tall bars for 2014 and 2016" onerror="this.parentNode.className += ' missing'">
+    <figcaption>Slider at 2016. The two tall bars are 2014 and 2016, and both are almost entirely transit planets.</figcaption>
+  </figure>
+
+  <h3>Finding 2: Each method finds a different kind of orbit</h3>
+  <p>
+    The median orbital period for a transit planet is about 8 days. For a radial velocity planet it's about 306 days,
+    for a microlensing planet about 3,000 days, and for a directly imaged planet about 33,000 days, or roughly 90
+    years. Each method finds planets with different orbital periods, so what we know about planetary systems depends on
+    which method was used to find them.
+  </p>
+  <p>
+    The microlensing and imaging averages are based on very few planets: only 12 of 292 microlensing planets and 26 of 98 imaged
+    planets have a known period. The overall pattern is still there, but those two numbers are less certain. The missing
+    periods also help explain the problem. A microlensing event happens once and then ends, while imaged planets orbit so far
+    away that one full orbit takes decades, so neither method usually observes a complete orbit.
+  </p>
+  <p><b>How to see it:</b> click each bar in chart 3 in turn and watch where the remaining circles sit along the horizontal axis.</p>
+  <div class="pair">
+    <figure class="slot">
+      <img src="images/finding2a.png" alt="Scatterplot filtered to transit planets, clustered at short orbital periods" onerror="this.parentNode.className += ' missing'">
+      <figcaption>Transit: clustered at periods of days to weeks.</figcaption>
+    </figure>
+    <figure class="slot">
+      <img src="images/finding2b.png" alt="Scatterplot filtered to directly imaged planets, far to the right at very long periods" onerror="this.parentNode.className += ' missing'">
+      <figcaption>Imaging: far to the right, with periods of decades or longer.</figcaption>
+    </figure>
+  </div>
+
+  <h3>Finding 3: Earth-like orbits are almost empty</h3>
+  <p>
+    Only three planets in the entire archive are smaller than 1.5 Earth radii and have an orbital period longer than 200 days:
+    Kepler-62 f, OGLE-2016-BLG-0007L b and PSR B0329+54 b. Only Kepler-62 f has a measured radius. The area around the
+    Earth circle in the scatterplot is almost empty. This does not mean Earth-sized planets are rare. Small planets with long
+    orbits are the hardest for the two main detection methods to find, so this gap tells us more about our tools than about
+    how many planets exist in the galaxy.
+  </p>
+  <p><b>How to see it:</b> set Planet size to Radius, uncheck &ldquo;Show calculated values,&rdquo; and look around the Earth ring. Type &ldquo;Kepler-62 f&rdquo; in the Find planet box to label the one measured planet there.</p>
+  <figure class="slot">
+    <img src="images/finding3.png" alt="Scatterplot in radius view with calculated values hidden; the area around the Earth ring is nearly empty" onerror="this.parentNode.className += ' missing'">
+    <figcaption>Measured radii only. Almost nothing sits near the Earth ring.</figcaption>
+  </figure>
+
+  <h3>Finding 4: The flat band of giants is mostly a formula</h3>
+  <p>
+    In the radius view, radial velocity planets form a flat band between 12 and 14 Earth radii. But 1,133 of the 1,204
+    radial velocity radii are calculated from mass, and unchecking &ldquo;Show calculated values&rdquo; removes most of the band.
+    Switching to Mass shows the opposite issue. Radial velocity masses are measured (as minimum masses), while 3,035
+    of the 4,785 transit planets have masses calculated from their radii, shown as hollow blue circles. Each
+    method measures one value well and estimates the other, so a chart comparing mass and radius from this table would
+    be comparing two different types of values.
+  </p>
+  <p><b>How to see it:</b> compare Radius with calculated values shown, Radius with them hidden, and Mass.</p>
+  <div class="pair">
+    <figure class="slot">
+      <img src="images/finding4a.png" alt="Radius view with calculated values shown: a flat orange band of radial velocity planets" onerror="this.parentNode.className += ' missing'">
+      <figcaption>Radius, calculated values shown: the flat orange band.</figcaption>
+    </figure>
+    <figure class="slot">
+      <img src="images/finding4b.png" alt="Radius view with calculated values hidden: the orange band is mostly gone" onerror="this.parentNode.className += ' missing'">
+      <figcaption>Radius, calculated values hidden: the band is mostly gone.</figcaption>
+    </figure>
+  </div>
+  <figure class="slot">
+    <img src="images/finding4c.png" alt="Mass view: radial velocity planets are filled, many transit planets are hollow" onerror="this.parentNode.className += ' missing'">
+    <figcaption>Mass view: radial velocity planets are filled (measured), and many transit planets are hollow (calculated).</figcaption>
+  </figure>
+
+  <!-- ========================================================= -->
+  <h2>5. Video demonstration</h2>
+  <div class="video">
+    <iframe src="https://www.youtube.com/embed/0ImjO0QTa4M" title="Project demonstration video" allowfullscreen></iframe>
+  </div>
+
+  <!-- ========================================================= -->
+  <h2>6. Sources and acknowledgments</h2>
+  <p class="cite">
+    This project used data from the NASA Exoplanet Archive, which is run by the California Institute of
+    Technology under a contract with the National Aeronautics and Space Administration as part of the Exoplanet Exploration
+    Program.
+  </p>
+  <ul>
+    <li>NASA Exoplanet Archive, Planetary Systems Composite Parameters table (PSCompPars). Accessed October 27, 2026.</li>
+    <li>Christiansen, J. L., McElroy, D. L., Harbut, M., et al. (2025). The NASA Exoplanet Archive and Exoplanet Follow-up Observing Program: Data, Tools, and Usage. <i>The Planetary Science Journal</i>, 6, 186. <a href="https://doi.org/10.3847/PSJ/ade3c2">doi.org/10.3847/PSJ/ade3c2</a></li>
+    <li>Munzner, T. (2014). <i>Visualization Analysis and Design.</i> CRC Press.</li>
+    <li>Murray, S. <i>Interactive Data Visualization for the Web.</i> O'Reilly Media.</li>
+    <li>D3.js version 3 (<a href="https://d3js.org">d3js.org</a>), and the N328 course example code (scatterplot and bar chart with linked highlighting).</li>
+  </ul>
+
+</div>
+</body>
+</html>
